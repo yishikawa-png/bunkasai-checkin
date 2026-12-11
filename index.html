@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>文化祭 受付QRリーダー（スタンドアロン）</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+      margin: 0;
+      padding: 14px;
+      background: #0f172a;
+      color: #f8fafc;
+    }
+    .app {
+      max-width: 560px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    h1 {
+      font-size: 1.15rem;
+      margin: 0;
+    }
+    .auto-toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.85rem;
+      background: #1e293b;
+      padding: 6px 10px;
+      border-radius: 999px;
+    }
+    .verdict {
+      display: none;
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .verdict.allow {
+      display: block;
+      background: #14532d;
+      border: 3px solid #4ade80;
+      color: #f0fdf4;
+    }
+    .verdict.deny {
+      display: block;
+      background: #7f1d1d;
+      border: 3px solid #f87171;
+      color: #fef2f2;
+    }
+    .verdict-head {
+      font-size: 1.7rem;
+      font-weight: 900;
+      line-height: 1.2;
+      margin-bottom: 8px;
+    }
+    .verdict-msg {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    .people-banner {
+      display: none;
+      background: rgba(0, 0, 0, 0.28);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 1.25rem;
+      font-weight: 900;
+      margin-bottom: 12px;
+    }
+    .info-lines {
+      font-size: 0.95rem;
+      line-height: 1.7;
+      opacity: 0.95;
+    }
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 1rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn-next {
+      width: 100%;
+      background: #ffffff;
+      color: #0f172a;
+      margin-top: 14px;
+    }
+    .card {
+      background: #1e293b;
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    #reader {
+      width: 100%;
+      min-height: 240px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #020617;
+    }
+    .cam-controls {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .btn-primary {
+      background: #2563eb;
+      color: #ffffff;
+      flex: 1;
+    }
+    .btn-secondary {
+      background: #334155;
+      color: #f8fafc;
+    }
+    .status-bar {
+      margin-top: 10px;
+      font-size: 0.9rem;
+      color: #cbd5e1;
+      text-align: center;
+      min-height: 1.3em;
+      word-break: break-word;
+    }
+    .fallback-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    input[type="text"] {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>文化祭 当日受付リーダー</h1>
+      <label class="auto-toggle">
+        <input id="autoNextChk" type="checkbox" checked />
+        3秒後に自動で次へ
+      </label>
+    </header>
+
+    <!-- 判定結果表示 -->
+    <div id="verdictBox" class="verdict">
+      <div id="verdictHead" class="verdict-head"></div>
+      <div id="verdictMsg" class="verdict-msg"></div>
+      <div id="peopleBanner" class="people-banner"></div>
+      <div id="infoLines" class="info-lines"></div>
+      <button class="btn btn-next" onclick="resetScan()">次の人を読み取る</button>
+    </div>
+
+    <!-- カメラ読み取り枠 -->
+    <div class="card">
+      <div id="reader"></div>
+      <div class="cam-controls">
+        <button class="btn btn-primary" onclick="startCamera()">カメラを起動</button>
+        <button class="btn btn-secondary" onclick="stopCamera()">停止</button>
+      </div>
+      <div id="statusBar" class="status-bar">起動中...</div>
+
+      <!-- 予備のID入力・スキャナ入力 -->
+      <div class="fallback-row">
+        <input
+          id="manualInput"
+          type="text"
+          placeholder="ID入力・スキャナ入力（例：FES-0001）"
+          onkeydown="if(event.key==='Enter'){submitTicket(this.value);}"
+        />
+        <button class="btn btn-secondary" onclick="submitTicket(document.getElementById('manualInput').value)">照合</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ★ ご自身のGAS WebアプリURL（.../exec）に書き換えてください
+    const GAS_EXEC_URL = 'https://script.google.com/a/macros/kichijo-joshi.ed.jp/s/AKfycbyRDsv0KOmepM9u-AkvWIQv-1cYSZ0gmt6LLQT_9irFYlWN4wWr74EF_q3GGupW9i-x/exec';
+
+    let scanner = null;
+    let isRunning = false;
+    let isBusy = false;
+    let lastCode = '';
+    let lastScanTime = 0;
+    let autoTimer = null;
+
+    function setStatus(text) {
+      document.getElementById('statusBar').textContent = text;
+    }
+
+    function playTone(ok) {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        if (ok) {
+          osc.frequency.value = 920;
+          gain.gain.value = 0.14;
+          osc.start();
+          osc.stop(ctx.currentTime + 0.15);
+        } else {
+          osc.type = 'sawtooth';
+          osc.frequency.value = 220;
+          gain.gain.value = 0.18;
+          osc.start();
+          osc.stop(ctx.currentTime + 0.35);
+        }
+      } catch (e) {}
+    }
+
+    // QRコードがURL形式（?id=FES-0001）でもID単体（FES-0001）でもIDを抽出
+    function extractTicketId(raw) {
+      const str = String(raw || '').trim();
+      if (!str) return '';
+      try {
+        if (str.startsWith('http://') || str.startsWith('https://')) {
+          const url = new URL(str);
+          const idFromParam = url.searchParams.get('id');
+          if (idFromParam) return idFromParam.trim().toUpperCase();
+        }
+      } catch (e) {}
+      const match = str.match(/FES-\d+/i);
+      return match ? match[0].toUpperCase() : str.toUpperCase();
+    }
+
+    async function startCamera() {
+      if (isRunning) return;
+      if (!GAS_EXEC_URL || !GAS_EXEC_URL.startsWith('http')) {
+        setStatus('GAS_EXEC_URL に正しいWebアプリURLを設定してください。');
+        return;
+      }
+      if (!scanner) {
+        scanner = new Html5Qrcode('reader');
+      }
+      try {
+        await scanner.start(
+          { facingMode: 'environment' },
+          { fps: 12, qrbox: { width: 240, height: 240 } },
+          onDecoded,
+          () => {}
+        );
+        isRunning = true;
+        setStatus('QRコードを枠内に合わせてください。');
+      } catch (err) {
+        const msg = err && (err.name || err.message)
+          ? `${err.name || ''} ${err.message || ''}`.trim()
+          : String(err || '');
+        setStatus(`カメラを起動できません（${msg}）。HTTPS接続や端末のカメラ許可を確認してください。`);
+      }
+    }
+
+    async function stopCamera() {
+      if (!scanner || !isRunning) return;
+      try {
+        await scanner.stop();
+        isRunning = false;
+        setStatus('カメラを停止しました。');
+      } catch (e) {}
+    }
+
+    function onDecoded(decodedText) {
+      if (isBusy) return;
+      const ticketId = extractTicketId(decodedText);
+      if (!ticketId) return;
+
+      const now = Date.now();
+      if (ticketId === lastCode && now - lastScanTime < 2500) {
+        return;
+      }
+      lastCode = ticketId;
+      lastScanTime = now;
+      submitTicket(ticketId);
+    }
+
+    async function submitTicket(rawInput) {
+      clearTimeout(autoTimer);
+      const ticketId = extractTicketId(rawInput);
+      if (!ticketId || isBusy) return;
+
+      isBusy = true;
+      setStatus(`「${ticketId}」を照合・記録中...`);
+
+      try {
+        const sep = GAS_EXEC_URL.indexOf('?') === -1 ? '?' : '&';
+        const endpoint = `${GAS_EXEC_URL}${sep}id=${encodeURIComponent(ticketId)}&format=json&_t=${Date.now()}`;
+        const res = await fetch(endpoint, { method: 'GET', cache: 'no-store' });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        showVerdict(data);
+      } catch (err) {
+        showVerdict({
+          allowed: false,
+          headline: '入場できません（通信エラー）',
+          message: `GASへの接続に失敗しました（${err && err.message ? err.message : err}）。URLの公開設定を確認してください。`,
+          ticketId: ticketId
+        });
+      }
+    }
+
+    function showVerdict(data) {
+      const box = document.getElementById('verdictBox');
+      const head = document.getElementById('verdictHead');
+      const msg = document.getElementById('verdictMsg');
+      const people = document.getElementById('peopleBanner');
+      const info = document.getElementById('infoLines');
+
+      const allowed = Boolean(data && data.allowed);
+      box.className = 'verdict ' + (allowed ? 'allow' : 'deny');
+      head.textContent = (allowed ? '〇 ' : '× ') + ((data && data.headline) || (allowed ? '入場できます' : '入場できません'));
+      msg.textContent = (data && data.message) || '';
+
+      if (data && typeof data.totalPeople === 'number') {
+        people.style.display = 'block';
+        people.textContent = `入場人数：計 ${data.totalPeople} 名（本人 ＋ 同伴者 ${data.companions || 0} 名）`;
+      } else {
+        people.style.display = 'none';
+      }
+
+      const lines = [];
+      if (data && data.ticketId) lines.push(`入場ID：${data.ticketId}`);
+      if (data && data.name) lines.push(`氏名：${data.name} 様`);
+      if (data && data.relation) lines.push(`ご関係：${data.relation}`);
+      if (data && data.checkinAt) lines.push(`記録時刻：${data.checkinAt}`);
+      info.innerHTML = lines.join('<br>');
+
+      playTone(allowed);
+      setStatus(allowed ? '「入場済」を記録しました。' : '入場をブロックしました。');
+
+      clearTimeout(autoTimer);
+      if (document.getElementById('autoNextChk').checked) {
+        autoTimer = setTimeout(resetScan, 3000);
+      }
+    }
+
+    function resetScan() {
+      clearTimeout(autoTimer);
+      isBusy = false;
+      document.getElementById('manualInput').value = '';
+      document.getElementById('verdictBox').className = 'verdict';
+      setStatus('次のQRコードをかざしてください。');
+    }
+
+    window.addEventListener('load', () => {
+      startCamera();
+    });
+  </script>
+</body>
+</html>
